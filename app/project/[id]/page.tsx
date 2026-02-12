@@ -17,7 +17,7 @@ interface Idea {
 interface Project {
   id: string;
   name: string;
-  timestamp: number;
+  createdAt: number;
   ideas: Idea[];
 }
 
@@ -55,7 +55,7 @@ export default function ProjectPage() {
 
   // Load project from localStorage
   useEffect(() => {
-    const stored = localStorage.getItem("brainstormer_projects");
+    const stored = localStorage.getItem("brainstormer-projects");
     if (stored) {
       const projects: Project[] = JSON.parse(stored);
       const found = projects.find((p) => p.id === projectId);
@@ -72,11 +72,11 @@ export default function ProjectPage() {
   // Save project to localStorage
   useEffect(() => {
     if (!project) return;
-    const stored = localStorage.getItem("brainstormer_projects");
+    const stored = localStorage.getItem("brainstormer-projects");
     if (stored) {
       const projects: Project[] = JSON.parse(stored);
       const updated = projects.map((p) => (p.id === projectId ? project : p));
-      localStorage.setItem("brainstormer_projects", JSON.stringify(updated));
+      localStorage.setItem("brainstormer-projects", JSON.stringify(updated));
     }
   }, [project, projectId]);
 
@@ -171,14 +171,14 @@ export default function ProjectPage() {
 
   if (!project) {
     return (
-      <div className="min-h-screen bg-[#0a0a0a] text-[#00ff00 font-mono flex items-center justify-center">
+      <div className="min-h-screen bg-[#0a0a0a] text-[#00ff00] font-mono flex items-center justify-center">
         <span className="text-[#3a3a3a]">loading...</span>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-[#00ff00 font-mono crt-flicker">
+    <div className="min-h-screen bg-[#0a0a0a] text-[#00ff00] font-mono crt-flicker">
       <div className="matrix-bg" />
 
       {/* Header */}
@@ -187,7 +187,7 @@ export default function ProjectPage() {
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="text-[#3a3a3a] hover:text-[#00ff00 transition-colors"
+              className="text-[#3a3a3a] hover:text-[#00ff00] transition-colors"
             >
               ←
             </Link>
@@ -197,7 +197,7 @@ export default function ProjectPage() {
           </div>
           <div className="flex items-center gap-6 text-sm text-[#3a3a3a]">
             <span>{project.ideas.length} ideas</span>
-            <span className="text-[#00ff00">{time}</span>
+            <span className="text-[#00ff00]">{time}</span>
           </div>
         </div>
       </header>
@@ -208,21 +208,61 @@ export default function ProjectPage() {
         <div className="mb-6 p-4 bg-[#0f0f0f] border border-[#2a2a2a] rounded">
           <div className="flex items-center gap-2 text-sm text-[#3a3a3a] mb-2">
             <span>~/{project.name}</span>
-            <span className="text-[#00ff00">›</span>
+            <span className="text-[#00ff00]">›</span>
             <span className="text-[#00ffff]">capture</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[#00ff00">›</span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addIdea()}
-              placeholder="type your idea... (feat: | bug: | think:)"
-              className="terminal-input flex-1 text-[#00ff00 placeholder:text-[#2a2a2a]"
-              autoFocus
-            />
+            <span className="text-[#00ff00]">›</span>
+            <div className="flex-1 relative">
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addIdea()}
+                placeholder="type your idea... (feat: | bug: | think:)"
+                className="terminal-input w-full bg-transparent border-none outline-none caret-[#00ff00] text-transparent"
+                style={{ caretColor: '#00ff00' }}
+                autoFocus
+              />
+              <div className="absolute inset-0 pointer-events-none flex items-center">
+                {(() => {
+                  if (!input) {
+                    return <span className="text-[#2a2a2a]">type your idea... (feat: | bug: | think:)</span>;
+                  }
+                  
+                  const featMatch = input.match(/^(feat:)(\s*.*)$/i);
+                  const bugMatch = input.match(/^(bug:)(\s*.*)$/i);
+                  const thinkMatch = input.match(/^(think:)(\s*.*)$/i);
+                  
+                  if (featMatch) {
+                    return (
+                      <>
+                        <span className="text-[#00ff00]">{featMatch[1]}</span>
+                        <span className="text-neutral-400">{featMatch[2]}</span>
+                      </>
+                    );
+                  } else if (bugMatch) {
+                    return (
+                      <>
+                        <span className="text-[#00ff00]">{bugMatch[1]}</span>
+                        <span>   </span>
+                        <span className="text-neutral-400">{bugMatch[2]}</span>
+                      </>
+                    );
+                  } else if (thinkMatch) {
+                    return (
+                      <>
+                        <span className="text-[#00ff00]">{thinkMatch[1]}</span>
+                        <span className="text-neutral-400">{thinkMatch[2]}</span>
+                      </>
+                    );
+                  } else {
+                    return <span className="text-[#00ff00]">{input}</span>;
+                  }
+                })()}
+              </div>
+            </div>
             <button
               onClick={addIdea}
               className="px-3 py-1 text-sm border border-[#2a2a2a] hover:border-[#00ff00] hover:text-glow transition-all"
@@ -240,7 +280,7 @@ export default function ProjectPage() {
               onClick={() => setFilter(cat)}
               className={`px-2 py-1 transition-all ${
                 filter === cat
-                  ? `${cat === "all" ? "text-[#00ff00" : CATEGORY_CLASSES[cat]} text-glow border-b border-current`
+                  ? `${cat === "all" ? "text-[#00ff00]" : CATEGORY_CLASSES[cat]} text-glow border-b border-current`
                   : "text-[#3a3a3a] hover:text-[#5a5a5a]"
               }`}
             >
@@ -271,6 +311,7 @@ export default function ProjectPage() {
               <div
                 key={idea.id}
                 className="idea-card p-3 bg-[#0f0f0f] rounded group"
+                onClick={() => toggleExpand(idea.id)}
               >
                 <div className="flex items-start gap-3">
                   <span className={`${CATEGORY_CLASSES[idea.category]} text-lg`}>
@@ -280,8 +321,7 @@ export default function ProjectPage() {
                     <p
                       className={`${
                         idea.expanded ? "" : "truncate"
-                      } cursor-pointer`}
-                      onClick={() => toggleExpand(idea.id)}
+                      } cursor-pointer text-yellow-500`}
                     >
                       {idea.content}
                     </p>

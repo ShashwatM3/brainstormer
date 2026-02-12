@@ -5,7 +5,7 @@ import Link from "next/link";
 
 interface Todo {
   id: string;
-  content: string;
+  text: string;
   completed: boolean;
   timestamp: number;
 }
@@ -13,57 +13,59 @@ interface Todo {
 interface Project {
   id: string;
   name: string;
-  timestamp: number;
-  ideas: Array<{
-    id: string;
-    content: string;
-    category: string;
-    timestamp: number;
-  }>;
+  ideas: Idea[];
+  createdAt: number;
 }
 
-type InputMode = "todo" | "project";
+interface Idea {
+  id: string;
+  content: string;
+  category: "feature" | "bug" | "thought" | "default";
+  timestamp: number;
+}
+
+type Item = Todo | Project;
 
 export default function Home() {
+  const [input, setInput] = useState("");
   const [todos, setTodos] = useState<Todo[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [input, setInput] = useState("");
-  const [inputMode, setInputMode] = useState<InputMode>("todo");
-  const [showHelp, setShowHelp] = useState(false);
-  const [activeTab, setActiveTab] = useState<"todos" | "projects">("todos");
-  const inputRef = useRef<HTMLInputElement>(null);
   const [time, setTime] = useState("");
+  const [showHelp, setShowHelp] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  // Load data from localStorage
-  useEffect(() => {
-    const storedTodos = localStorage.getItem("brainstormer_todos");
-    const storedProjects = localStorage.getItem("brainstormer_projects");
-    if (storedTodos) setTodos(JSON.parse(storedTodos));
-    if (storedProjects) setProjects(JSON.parse(storedProjects));
-  }, []);
-
-  // Save todos to localStorage
-  useEffect(() => {
-    localStorage.setItem("brainstormer_todos", JSON.stringify(todos));
-  }, [todos]);
-
-  // Save projects to localStorage
-  useEffect(() => {
-    localStorage.setItem("brainstormer_projects", JSON.stringify(projects));
-  }, [projects]);
-
-  // Update time
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
-      setTime(now.toLocaleTimeString("en-US", { hour12: false }));
+      setTime(
+        now.toLocaleTimeString("en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        })
+      );
     };
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
   }, []);
 
-  // Global keyboard shortcuts
+  useEffect(() => {
+    const stored = localStorage.getItem("brainstormer-todos");
+    if (stored) setTodos(JSON.parse(stored));
+    const storedProjects = localStorage.getItem("brainstormer-projects");
+    if (storedProjects) setProjects(JSON.parse(storedProjects));
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("brainstormer-todos", JSON.stringify(todos));
+  }, [todos]);
+
+  useEffect(() => {
+    localStorage.setItem("brainstormer-projects", JSON.stringify(projects));
+  }, [projects]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "/" && document.activeElement !== inputRef.current) {
@@ -78,37 +80,54 @@ export default function Home() {
         e.preventDefault();
         setShowHelp((prev) => !prev);
       }
-      if (e.key === "Tab" && document.activeElement !== inputRef.current) {
-        e.preventDefault();
-        setInputMode((prev) => (prev === "todo" ? "project" : "todo"));
-      }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const parseInput = (text: string): { type: "todo" | "project" | null; content: string } => {
+    const todoMatch = text.match(/^todo:\s*(.+)/i);
+    if (todoMatch) {
+      return { type: "todo", content: todoMatch[1].trim() };
+    }
+    
+    const projectMatch = text.match(/^project:\s*(.+)/i);
+    if (projectMatch) {
+      return { type: "project", content: projectMatch[1].trim() };
+    }
+    
+    return { type: null, content: text };
+  };
+
   const addItem = useCallback(() => {
     if (!input.trim()) return;
+    
+    const { type, content } = parseInput(input);
+    
+    if (!type) {
+      // Show error or hint
+      return;
+    }
 
-    if (inputMode === "todo") {
+    if (type === "todo") {
       const newTodo: Todo = {
         id: crypto.randomUUID(),
-        content: input.trim(),
+        text: content,
         completed: false,
         timestamp: Date.now(),
       };
       setTodos((prev) => [newTodo, ...prev]);
-    } else {
+    } else if (type === "project") {
       const newProject: Project = {
         id: crypto.randomUUID(),
-        name: input.trim(),
-        timestamp: Date.now(),
+        name: content,
         ideas: [],
+        createdAt: Date.now(),
       };
       setProjects((prev) => [newProject, ...prev]);
     }
     setInput("");
-  }, [input, inputMode]);
+  }, [input]);
 
   const toggleTodo = (id: string) => {
     setTodos((prev) =>
@@ -123,7 +142,7 @@ export default function Home() {
   };
 
   const deleteProject = (id: string) => {
-    setProjects((prev) => prev.filter((project) => project.id !== id));
+    setProjects((prev) => prev.filter((proj) => proj.id !== id));
   };
 
   const formatTimestamp = (ts: number) => {
@@ -137,7 +156,15 @@ export default function Home() {
     });
   };
 
-  const completedTodos = todos.filter((t) => t.completed).length;
+  // Combine and sort all items by timestamp
+  const allItems: (Todo | Project)[] = [
+    ...todos.map(t => ({ ...t, itemType: 'todo' as const })),
+    ...projects.map(p => ({ ...p, itemType: 'project' as const }))
+  ].sort((a, b) => {
+    const aTime = 'timestamp' in a ? a.timestamp : a.createdAt;
+    const bTime = 'timestamp' in b ? b.timestamp : b.createdAt;
+    return bTime - aTime;
+  });
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-[#00ff00] font-mono crt-flicker">
@@ -164,47 +191,53 @@ export default function Home() {
         {/* Input area */}
         <div className="mb-6 p-4 bg-[#0f0f0f] border border-[#2a2a2a] rounded">
           <div className="flex items-center gap-2 text-sm text-[#3a3a3a] mb-2">
-            <span>~/</span>
+            <span>~/brainstormer</span>
             <span className="text-[#00ff00]">›</span>
             <span className="text-[#00ffff]">new</span>
           </div>
-          <div className="flex items-center gap-2 mb-3">
-            <button
-              onClick={() => setInputMode("todo")}
-              className={`px-3 py-1 text-sm border transition-all ${
-                inputMode === "todo"
-                  ? "border-[#ff8800] text-[#ff8800] text-glow"
-                  : "border-[#2a2a2a] text-[#3a3a3a] hover:text-[#5a5a5a]"
-              }`}
-            >
-              ☐ todo
-            </button>
-            <button
-              onClick={() => setInputMode("project")}
-              className={`px-3 py-1 text-sm border transition-all ${
-                inputMode === "project"
-                  ? "border-[#00ffff] text-[#00ffff] text-glow"
-                  : "border-[#2a2a2a] text-[#3a3a3a] hover:text-[#5a5a5a]"
-              }`}
-            >
-              ◈ project
-            </button>
-            <span className="text-xs text-neutral-700 ml-2">[tab to switch]</span>
-          </div>
           <div className="flex items-center gap-2">
-            <span className={inputMode === "todo" ? "text-[#ff8800]" : "text-[#00ffff]"}>
-              {inputMode === "todo" ? "☐" : "◈"}
-            </span>
-            <input
-              ref={inputRef}
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addItem()}
-              placeholder={inputMode === "todo" ? "what needs to be done?" : "name your project..."}
-              className="terminal-input flex-1 text-[#00ff00] placeholder:text-neutral-600 outline-none"
-              autoFocus
-            />
+            <span className="text-[#00ff00]">›</span>
+            <div className="flex-1 relative">
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addItem()}
+                placeholder="todo: or project: followed by your text..."
+                className="terminal-input w-full bg-transparent border-none outline-none caret-[#00ff00] text-transparent"
+                style={{ caretColor: '#00ff00' }}
+                autoFocus
+              />
+              <div className="absolute inset-0 pointer-events-none flex items-center">
+                {(() => {
+                  if (!input) {
+                    return <span className="text-[#2a2a2a]">todo: or project: followed by your text...</span>;
+                  }
+                  
+                  const todoMatch = input.match(/^(todo:)(\s*.*)$/i);
+                  const projectMatch = input.match(/^(project:)(\s*.*)$/i);
+                  
+                  if (todoMatch) {
+                    return (
+                      <>
+                        <span className="text-[#00ff00]">{todoMatch[1]}</span>
+                        <span className="text-neutral-400">{todoMatch[2]}</span>
+                      </>
+                    );
+                  } else if (projectMatch) {
+                    return (
+                      <>
+                        <span className="text-[#00ff00]">{projectMatch[1]}</span>
+                        <span className="text-neutral-400">{projectMatch[2]}</span>
+                      </>
+                    );
+                  } else {
+                    return <span className="text-[#00ff00]">{input}</span>;
+                  }
+                })()}
+              </div>
+            </div>
             <button
               onClick={addItem}
               className="px-3 py-1 text-sm border border-[#2a2a2a] hover:border-[#00ff00] hover:text-glow transition-all"
@@ -214,73 +247,59 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-4 mb-4 text-sm border-b border-[#1a1a1a] pb-2">
-          <button
-            onClick={() => setActiveTab("todos")}
-            className={`px-2 py-1 transition-all ${
-              activeTab === "todos"
-                ? "text-[#ff8800] text-glow border-b border-current"
-                : "text-[#3a3a3a] hover:text-[#5a5a5a]"
-            }`}
-          >
-            ☐ todos ({todos.length - completedTodos}/{todos.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("projects")}
-            className={`px-2 py-1 transition-all ${
-              activeTab === "projects"
-                ? "text-[#00ffff] text-glow border-b border-current"
-                : "text-[#3a3a3a] hover:text-[#5a5a5a]"
-            }`}
-          >
-            ◈ projects ({projects.length})
-          </button>
-        </div>
-
-        {/* Content */}
+        {/* Unified content display */}
         <div className="space-y-2">
-          {activeTab === "todos" ? (
-            todos.length === 0 ? (
-              <div className="text-center py-12 text-neutral-700">
-                <pre className="text-xs">
+          {allItems.length === 0 ? (
+            <div className="text-center py-12 text-[#2a2a2a]">
+              <pre className="text-xs">
 {`
-   ____
-  |    |
-  | ☐  |  no todos
-  |____|  
+    _____
+   /     \\
+  | () () |
+   \\  ^  /
+    |||||
+    |||||
 `}
-                </pre>
-                <p className="mt-4">add a todo above to get started.</p>
-              </div>
-            ) : (
-              todos.map((todo) => (
-                <div
-                  key={todo.id}
-                  className="idea-card p-3 bg-[#0f0f0f] rounded group"
-                >
-                  <div className="flex items-start gap-3">
+              </pre>
+              <p className="mt-4">nothing here yet. start typing above.</p>
+              <p className="text-xs mt-2">use "todo:" or "project:" prefixes</p>
+              <p className="text-xs mt-1">press ? for help</p>
+            </div>
+          ) : (
+            allItems.map((item) => {
+              if ('itemType' in item && item.itemType === 'todo') {
+                const todo = item as Todo & { itemType: 'todo' };
+                return (
+                  <div
+                    key={todo.id}
+                    className="idea-card p-3 bg-[#0f0f0f] rounded group flex items-start gap-3"
+                  >
                     <button
                       onClick={() => toggleTodo(todo.id)}
                       className={`text-lg transition-colors ${
-                        todo.completed
-                          ? "text-[#00ff00]"
-                          : "text-[#ff8800] hover:text-[#ffaa44]"
+                        todo.completed ? "text-[#00ff00]" : "text-[#3a3a3a]"
                       }`}
                     >
                       {todo.completed ? "☑" : "☐"}
                     </button>
                     <div className="flex-1 min-w-0">
-                      <p
-                        className={`${
-                          todo.completed ? "line-through text-[#3a3a3a]" : ""
-                        }`}
-                      >
-                        {todo.content}
-                      </p>
-                      <div className="flex items-center gap-4 mt-1 text-xs text-[#3a3a3a]">
-                        <span>{formatTimestamp(todo.timestamp)}</span>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs text-[#ff8800] border border-[#ff8800] px-1.5 py-0.5 rounded">
+                          TODO
+                        </span>
                       </div>
+                      <p
+                        className={
+                          todo.completed
+                            ? "line-through text-[#3a3a3a]"
+                            : "text-[#00ff00]"
+                        }
+                      >
+                        {todo.text}
+                      </p>
+                      <span className="text-xs text-[#3a3a3a]">
+                        {formatTimestamp(todo.timestamp)}
+                      </span>
                     </div>
                     <button
                       onClick={() => deleteTodo(todo.id)}
@@ -289,51 +308,44 @@ export default function Home() {
                       [rm]
                     </button>
                   </div>
-                </div>
-              ))
-            )
-          ) : projects.length === 0 ? (
-            <div className="text-center py-12 text-neutral-700">
-              <pre className="text-xs">
-{`
-   ◈───◈
-   │   │  no projects
-   ◈───◈  
-`}
-              </pre>
-              <p className="mt-4">create a project to capture ideas.</p>
-            </div>
-          ) : (
-            projects.map((project) => (
-              <Link
-                key={project.id}
-                href={`/project/${project.id}`}
-                className="idea-card p-3 bg-[#0f0f0f] rounded group block hover:border-[#00ffff]"
-              >
-                <div className="flex items-start gap-3">
-                  <span className="text-[#00ffff] text-lg">◈</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[#00ffff]">{project.name}</p>
-                    <div className="flex items-center gap-4 mt-1 text-xs text-[#3a3a3a]">
-                      <span>{formatTimestamp(project.timestamp)}</span>
-                      <span>{project.ideas.length} ideas</span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      deleteProject(project.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 text-[#3a3a3a] hover:text-[#ff0055] transition-all text-sm"
+                );
+              } else {
+                const project = item as Project & { itemType: 'project' };
+                return (
+                  <Link
+                    key={project.id}
+                    href={`/project/${project.id}`}
+                    className="idea-card block p-3 bg-[#0f0f0f] rounded group hover:border-[#00ff00] transition-all"
                   >
-                    [rm]
-                  </button>
-                  <span className="text-[#3a3a3a] group-hover:text-[#00ffff] transition-colors">
-                    →
-                  </span>
-                </div>
-              </Link>
-            ))
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-xs text-[#00ffff] border border-[#00ffff] px-1.5 py-0.5 rounded">
+                            PROJECT
+                          </span>
+                        </div>
+                        <h3 className="text-[#00ff00] mb-1">
+                          {project.name}
+                        </h3>
+                        <div className="flex items-center gap-4 text-xs text-[#3a3a3a]">
+                          <span>{project.ideas.length} ideas</span>
+                          <span>{formatTimestamp(project.createdAt)}</span>
+                        </div>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault();
+                          deleteProject(project.id);
+                        }}
+                        className="opacity-0 group-hover:opacity-100 text-[#3a3a3a] hover:text-[#ff0055] transition-all text-sm"
+                      >
+                        [rm]
+                      </button>
+                    </div>
+                  </Link>
+                );
+              }
+            })
           )}
         </div>
       </main>
@@ -359,10 +371,6 @@ export default function Home() {
                 <kbd className="text-[#00ffff]">enter</kbd>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#3a3a3a]">switch mode</span>
-                <kbd className="text-[#00ffff]">tab</kbd>
-              </div>
-              <div className="flex justify-between">
                 <span className="text-[#3a3a3a]">blur / close</span>
                 <kbd className="text-[#00ffff]">esc</kbd>
               </div>
@@ -371,30 +379,15 @@ export default function Home() {
                 <kbd className="text-[#00ffff]">?</kbd>
               </div>
             </div>
-            <h2 className="text-lg mt-6 mb-4 text-glow">// item types</h2>
+            <h2 className="text-lg mt-6 mb-4 text-glow">// prefixes</h2>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-[#ff8800]">☐ todo</span>
-                <span className="text-[#3a3a3a]">tasks in your life</span>
+                <span className="text-[#ff8800]">todo:</span>
+                <span className="text-[#3a3a3a]">create a todo</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#00ffff]">◈ project</span>
-                <span className="text-[#3a3a3a]">ideas to explore</span>
-              </div>
-            </div>
-            <h2 className="text-lg mt-6 mb-4 text-glow">// inside projects</h2>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="cat-feature">feat:</span>
-                <span className="text-[#3a3a3a]">feature ideas</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="cat-bug">bug:</span>
-                <span className="text-[#3a3a3a]">bugs to fix</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="cat-thought">think:</span>
-                <span className="text-[#3a3a3a]">random thoughts</span>
+                <span className="text-[#00ffff]">project:</span>
+                <span className="text-[#3a3a3a]">create a project</span>
               </div>
             </div>
             <button
@@ -409,7 +402,7 @@ export default function Home() {
 
       {/* Footer */}
       <footer className="fixed bottom-0 left-0 right-0 border-t border-[#1a1a1a] bg-[#0a0a0a] p-2">
-        <div className="max-w-4xl mx-auto flex justify-between text-xs text-neutral-700">
+        <div className="max-w-4xl mx-auto flex justify-between text-xs text-[#2a2a2a]">
           <span>press / to focus • ? for help</span>
           <span>localStorage:active</span>
         </div>
